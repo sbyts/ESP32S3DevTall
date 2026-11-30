@@ -1,6 +1,6 @@
 # 💡 Ridy-10-Lite Smart Desk Lamp Core OS (ESP32-S3)
 
-A high-precision, dual-channel LED lighting controller and smart desk lamp retrofit engineered around the **ESP32-S3** microcontroller and the stock **Ridy-10-Lite (X8-6R-21)** power stage. Built on a clean, modular C++ architecture using **PlatformIO** and the **Arduino** framework, this project transforms commercial consumer hardware with gamma-corrected Soft-Fade dimming, through-enclosure capacitive touch sensing, zero-fragmentation ring-buffer diagnostics, autonomous Multi-AP Wi-Fi roaming, and wireless OTA firmware updates.
+A high-precision, dual-channel LED lighting controller and smart desk lamp retrofit engineered around the **ESP32-S3** microcontroller and the stock **Ridy-10-Lite (X8-6R-21)** power stage. Built on a clean, modular C++ architecture using **PlatformIO** and the **Arduino** framework, this project transforms commercial consumer hardware with gamma-corrected Soft-Fade dimming, through-enclosure capacitive touch sensing, zero-fragmentation ring-buffer diagnostics, autonomous Multi-AP Wi-Fi roaming, distributed Climate Station synchronization, and wireless OTA firmware updates.
 
 ## 📸 Hardware & Web UI Gallery
 
@@ -29,13 +29,23 @@ A high-precision, dual-channel LED lighting controller and smart desk lamp retro
 4. **Zero-Fragmentation Ring-Buffer Logger (`SysLogger`):** Fixed-size static circular buffer (`12 entries × 84 chars`) streaming color-coded `INFO`, `WARN`, and `ERR` events simultaneously to `Serial` and the Web UI without dynamic heap allocation.
 5. **Power Stage & USB Type-C Modernization:** Replaced the legacy micro-USB connector with **USB Type-C** (`5V / 2A`) tied into the `J3` / `U1 Pin 1` 5V rail.
 
-## 🔒 Autonomous Network Stack, Web UI & Wireless OTA (`NetManager`)
+## 🔒 Modular Network Stack, Web UI & Link API (`network/`)
 
-The asynchronous network module (`ESPAsyncWebServer` + `ArduinoJson`) hosts an embedded `PROGMEM` single-page app styled in the Core OS dark-graphite aesthetic (`#FC5A2C` Grapefruit & `#00BEFF` Cyan accents). See **[HowToUseWiFiOTA.md](HowToUseWiFiOTA.md)** for full setup and OTA instructions.
+The asynchronous network subsystem (`ESPAsyncWebServer` + `ArduinoJson`) is decoupled into dedicated modules hosting an embedded `PROGMEM` single-page app styled in the Core OS dark-graphite aesthetic (`#FC5A2C` Grapefruit & `#00BEFF` Cyan accents). See **[HowToUseWiFiOTA.md](HowToUseWiFiOTA.md)** for full setup and OTA instructions.
 
-- **Multi-AP Wi-Fi Roaming & Reconnect Watchdog:** Scans the RF spectrum on boot and connects to the strongest of up to **6 saved SSIDs** stored in NVS, with automatic fallback to `RidyLamp-AP` (`192.168.4.1`) and a 15-second non-blocking reconnect watchdog.
-- **HTTP Basic Authentication & REST API:** Protects `/`, `/api/telemetry`, `/api/control`, `/api/config`, `/api/save`, and `/api/logs/clear` behind configurable credentials stored in NVS.
+- **Multi-AP Wi-Fi Roaming, mDNS & Watchdog (`NetManager`):** Scans the RF spectrum on boot and connects to the strongest of up to **6 saved SSIDs** stored in NVS, with automatic fallback to `RidyLamp-AP` (`192.168.4.1`), clean mDNS responder re-registration (`ridy-lamp.local`), and a 15-second non-blocking reconnect watchdog.
+- **HTTP Basic Authentication & Admin REST API (`web_api`):** Protects `/`, `/api/telemetry`, `/api/control`, `/api/config`, `/api/save`, and `/api/logs/clear` behind configurable credentials stored in NVS.
+- **Climate Station Link API (`link_api`):** Authenticated low-latency endpoint (`POST /api/link` via `X-Link-Key`) receiving presence triggers, auto-off countdown timers, and environmental telemetry from the external **ESP32-S3 Climate Station** (`BH1750` + `HLK-LD2410`).
 - **Live Hardware Telemetry & ArduinoOTA:** Real-time monitoring of Wi-Fi RSSI, free/minimum heap watermarks, internal silicon temperature (`temperatureRead()`), live capacitive `Touch Delta (Δ)`, uptime, and password-protected Over-The-Air updates (`ridy-lamp.local`).
+
+## 🔬 Hardware Research Notes: 1.28" Round TFT (`GC9A01`)
+
+During hardware prototyping with a 7-pin `1.28" 240×240` round IPS module (`VER1.0`, `IC: GC9A01`) on **ESP32-S3-DevKitC-1 N16R8** via `LovyanGFX` (`SPI2_HOST`), the following hardware findings were documented for future assembly:
+
+- **PCB Hardware Strapping (`R8`):** This board revision includes a populated pull-down resistor `R8` (`CS下拉电阻`) tying `CS` directly to `GND`, alongside an internal RC reset network. When driving this module, `pin_cs` must be set to `-1` (with the corresponding ESP32 GPIO left in high-impedance `INPUT` mode) and SPI configured to **`SPI_MODE3`**.
+- **On-Board LDO (`U3`):** The display PCB integrates a 3.3V LDO (`U3`) and `100 Ω` (`101`) series damping resistors on all data lines (`SCL`, `SDA`, `DC`, `RST`), supporting `5V` on `VCC` with `3.3V` logic levels.
+- **Octal PSRAM & GDMA Isolation (`N16R8`):** On ESP32-S3 modules equipped with Octal PSRAM (`R8`), full-screen `8-bit RGB332` sprites (`240 × 240 = 57.6 KB`) must be explicitly allocated in **Internal SRAM** (`canvas.setPsram(false)`) to avoid GDMA cache/bus contention during `pushSprite()`.
+- **FPC Ribbon Fragility:** The frameless glass panel's FPC ribbon exit is sensitive to mechanical bending; if backlight LEDs illuminate (`LED+`/`LED-`) while digital SPI commands fail across all modes, the glass-to-FPC digital traces are damaged and the panel requires replacement.
 
 ## 🔌 Hardware Pinout & Interface Map
 
@@ -46,10 +56,15 @@ The asynchronous network module (`ESPAsyncWebServer` + `ArduinoJson`) hosts an e
 | **Cool White PWM** | White wire before `R3` (`47 kΩ` -> `Q1`) | `GPIO 4` | LEDC Channel 0 (`1 kHz`, 10-bit) |
 | **Warm Yellow PWM** | Blue wire before `R2` (`47 kΩ` -> `Q2`) | `GPIO 5` | LEDC Channel 1 (`1 kHz`, 10-bit) |
 | **Capacitive Touch** | Thick white wire from copper foil | `GPIO 1` | Hardware Touch1 (`0x0800` cycle tuned) |
-| **Ambient Light SDA** *(Stage 2)* | — | `GPIO 8` | I2C SDA (`3.3V` logic) for **BH1750** |
-| **Ambient Light SCL** *(Stage 2)* | — | `GPIO 9` | I2C SCL (`3.3V` logic) for **BH1750** |
-| **mmWave Radar RX** *(Stage 2)* | — | `GPIO 17` | UART TX (`256000 baud`) -> **HLK-LD2410** RX |
-| **mmWave Radar TX** *(Stage 2)* | — | `GPIO 18` | UART RX (`256000 baud`) <- **HLK-LD2410** TX |
+| **TFT CS** *(Reserved)* | — | `GPIO 10` | SPI2 CS (`-1` if module has `R8` pull-down) |
+| **TFT MOSI (`SDA`)** *(Reserved)* | — | `GPIO 11` | Hardware SPI2 MOSI |
+| **TFT SCLK (`SCL`)** *(Reserved)* | — | `GPIO 12` | Hardware SPI2 CLK |
+| **TFT DC** *(Reserved)* | — | `GPIO 13` | Data / Command select |
+| **TFT RST** *(Reserved)* | — | `GPIO 14` | Hardware Reset |
+| **I2C SDA** *(Spare / Fallback)* | — | `GPIO 8` | Reserved I2C SDA (`3.3V` logic) |
+| **I2C SCL** *(Spare / Fallback)* | — | `GPIO 9` | Reserved I2C SCL (`3.3V` logic) |
+| **UART TX** *(Spare / Fallback)* | — | `GPIO 17` | Reserved UART TX (`256000 baud`) |
+| **UART RX** *(Spare / Fallback)* | — | `GPIO 18` | Reserved UART RX (`256000 baud`) |
 
 ## 📂 Modular Project Structure
 
@@ -62,20 +77,29 @@ Ridy-10-Lite-ESP32S3/
     ├── main.cpp                # Non-blocking loop and hardware module orchestration
     ├── config/
     │   └── config.h            # GPIO pinout, PWM parameters, touch thresholds & timings
+    ├── display/
+    │   ├── display_manager.h   # LovyanGFX GC9A01 SPI2 device & sprite interface
+    │   └── display_manager.cpp # Internal SRAM RGB332 framebuffer & hardware test routines
     ├── lamp/
     │   ├── lamp_controller.h   # Lighting & touch controller interface
     │   └── lamp_controller.cpp # Gamma Soft-Fade, bidirectional dimming, touch & NVS lazy-save
     ├── network/
-    │   ├── net_manager.h       # Network & REST API manager interface
-    │   ├── net_manager.cpp     # 6-AP roaming, mDNS, watchdog, Basic Auth & ArduinoOTA
+    │   ├── net_manager.h       # Network core facade, NVS credentials & auto-off timer
+    │   ├── net_manager.cpp     # 6-AP roaming, mDNS responder, watchdog & ArduinoOTA
+    │   ├── web_api.h           # Admin REST API route registration
+    │   ├── web_api.cpp         # Auth-protected Web UI, telemetry, control & config endpoints
+    │   ├── link_api.h          # Climate Station Link API route registration
+    │   ├── link_api.cpp        # Presence trigger & delayed shutoff endpoint (/api/link)
     │   └── web_ui.h            # Embedded PROGMEM dark-mode Web Admin SPA & log console
     └── system/
         ├── sys_logger.h        # Zero-heap circular log buffer interface
         └── sys_logger.cpp      # 12-entry ring logger mirrored to Serial & Web UI
 ```
 
-## 🚀 Roadmap: Stage 2 Sensor Fusion & Automation
+## 🚀 Roadmap: Stage 2 Distributed Automation & HUD
 
-- [x] **Stage 1 (Completed):** PCB reverse-engineering, USB-C retrofit, 10-bit dual-channel PWM, gamma Soft-Fade, bidirectional touch dimming, NVS state persistence, `SysLogger`, 6-AP Wi-Fi roaming, Web Admin UI, and ArduinoOTA.
-- [ ] **Stage 2A — Adaptive Daylight Harvesting (`BH1750`):** Closed-loop brightness regulation via I2C (`GPIO 8/9`) to maintain constant desk illuminance (lux).
-- [ ] **Stage 2B — Zero-Latency Presence Automation (`HLK-LD2410`):** 24 GHz mmWave radar integration via UART (`GPIO 17/18`, `256000 baud`) for micro-motion occupancy detection, soft fade-in on approach, and automatic timeout shutoff.
+- [x] **Stage 1 (Completed):** PCB reverse-engineering, USB-C retrofit, 10-bit dual-channel PWM, gamma Soft-Fade, bidirectional touch dimming, NVS state persistence, `SysLogger`, modular `network/` stack (`NetManager`, `web_api`, `link_api`), Web Admin UI, and ArduinoOTA.
+- [ ] **Stage 2A — NTP Time Synchronization:** Automatic timezone-aware clock sync (`configTzTime`) for accurate log timestamps, schedule rules, and round HUD clock rendering.
+- [ ] **Stage 2B — Extended Climate Station Link Protocol:** Expand `/api/link` to ingest ambient illuminance (`BH1750` lux), room temperature/humidity, and scenario commands from the **Climate Station** hub, with adaptive daylight brightness control.
+- [ ] **Stage 2C — Dual Operating Modes (`Local` vs. `Station Sync`):** Web UI mode selector allowing the lamp to run either standalone (`Local` manual/touch control) or synchronized with **Climate Station** automation scenarios (with automatic manual touch override).
+- [ ] **Stage 2D — Round TFT HUD (`GC9A01`):** Activate the `240×240` `RGB332` Core OS circular dashboard upon replacement display installation (clock, active lighting arc, lux, temperature/humidity, and Wi-Fi status).

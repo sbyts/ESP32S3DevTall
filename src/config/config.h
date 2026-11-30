@@ -62,5 +62,23 @@
 // #define TFT_CS_PIN          10      // Yellow (CS)
 // #define TFT_DC_PIN          13      // Green (DC)
 // #define TFT_RST_PIN         14      // White (RST)
+// --- ROUND TFT DISPLAY (1.28" 240x240 GC9A01, 7-PIN SPI) ---
+#define TFT_WIDTH           240
+#define TFT_HEIGHT          240
+#define TFT_SCLK_PIN        12      // Blue/Black (SCL)
+#define TFT_MOSI_PIN        11      // Blue (SDA)
+#define TFT_CS_PIN          10      // Yellow (CS)
+#define TFT_DC_PIN          13      // Green (DC)
+#define TFT_RST_PIN         14      // White (RST)
+
+// 8 MHz для тесту на довгих дротах (після фінальної пайки піднімемо до 40000000)
+#define TFT_SPI_FREQ        4000000 
+
+// Встанови 1 для ізольованої перевірки дисплея, 0 — для нормальної роботи лампи
+#define DISPLAY_HW_TEST     0
 #define LINK_API_KEY        "ridy-desk-2026"
+// --- NTP TIME SYNCHRONIZATION ---
+#define NTP_SERVER_1        "pool.ntp.org"
+#define NTP_SERVER_2        "://google.com"
+#define NTP_TIMEZONE        "EET-2EEST,M3.5.0/3,M10.5.0/4" // Kyiv / Ukraine (UTC+2 / UTC+3)
 #endif // CONFIG_H
