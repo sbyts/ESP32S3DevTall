@@ -12,7 +12,21 @@ public:
     LampState* getState();
 
 private:
-    LampState _state = { false, 1, BRIGHTNESS_DEFAULT, 0 };
+    LampState _state = {
+        false,              // isLampOn
+        1,                  // colorMode
+        BRIGHTNESS_DEFAULT, // brightness
+        0,                  // touchDelta
+        true,               // stationSync
+        true,               // manualOverrideEnabled
+        false,              // overrideActive
+        -1.0f,              // extLux
+        NAN,                // extTemp
+        NAN,                // extHum
+        false,              // extPresent
+        0,                  // lastStationRxMs
+        "None"              // activeScene
+    };
 
     // Capacitive touch button state
     uint32_t _touchBaseline = 0;

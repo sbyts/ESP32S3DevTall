@@ -4,10 +4,26 @@
 #include <Preferences.h>
 
 struct LampState {
+    // Core lighting & capacitive touch state
     bool isLampOn;
     uint8_t colorMode;
     float brightness;
     int32_t touchDelta;
+
+    // Operating mode: true = Climate Station Sync, false = Local Standalone
+    bool stationSync;
+
+    // Manual Override protection: blocks station commands until user leaves room (presence=0)
+    bool manualOverrideEnabled;
+    bool overrideActive;
+
+    // External environmental telemetry & active scene received from Climate Station (/api/link)
+    float extLux;
+    float extTemp;
+    float extHum;
+    bool extPresent;
+    unsigned long lastStationRxMs;
+    char activeScene[24];
 };
 
 class NetManager {
@@ -16,11 +32,18 @@ public:
     void loop();
     bool isConnected() const;
 
-    // NTP Time helpers
+    // NTP time synchronization helpers
     bool isTimeSynced() const;
-    String getFormattedTime() const; // Повертає "HH:MM:SS" або "--:--:--"
+    String getFormattedTime() const;
 
-    // Доступ для підмодулів web_api та link_api
+    // Climate Station synchronization & Manual Override controls (persisted in NVS)
+    void setStationSync(bool enabled);
+    void setManualOverrideEnabled(bool enabled);
+    void triggerManualOverride();
+    void clearManualOverride();
+    bool isStationOnline() const;
+
+    // Accessors for web_api and link_api submodules
     LampState* getLampState() const { return _lampState; }
     Preferences& getPrefs() { return _prefs; }
     bool isApMode() const { return _apMode; }

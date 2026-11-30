@@ -1,6 +1,6 @@
 # 💡 Ridy-10-Lite Smart Desk Lamp Core OS (ESP32-S3)
 
-A high-precision, dual-channel LED lighting controller and smart desk lamp retrofit engineered around the **ESP32-S3** microcontroller and the stock **Ridy-10-Lite (X8-6R-21)** power stage. Built on a clean, modular C++ architecture using **PlatformIO** and the **Arduino** framework, this project transforms commercial consumer hardware with gamma-corrected Soft-Fade dimming, through-enclosure capacitive touch sensing, zero-fragmentation ring-buffer diagnostics, autonomous Multi-AP Wi-Fi roaming, distributed Climate Station synchronization, and wireless OTA firmware updates.
+A high-precision, dual-channel LED lighting controller and smart desk lamp retrofit engineered around the **ESP32-S3** microcontroller and the stock **Ridy-10-Lite (X8-6R-21)** power stage. Built on a clean, modular C++ architecture using **PlatformIO** and the **Arduino** framework, this project transforms commercial consumer hardware with gamma-corrected Soft-Fade dimming, through-enclosure capacitive touch sensing, zero-fragmentation ring-buffer diagnostics, autonomous Multi-AP Wi-Fi roaming, distributed Climate Station synchronization with manual override protection, and wireless OTA firmware updates.
 
 ## 📸 Hardware & Web UI Gallery
 
@@ -20,6 +20,7 @@ A high-precision, dual-channel LED lighting controller and smart desk lamp retro
 - **Single-Electrode Gesture State Machine (`GPIO 1`):**
   - **Short Tap (`45 ms – 450 ms`):** Cycles through `Warm` → `Cool` → `Mix` → `Off`.
   - **Long Press (`> 450 ms`):** Engages continuous bidirectional dimming (`10%` – `100%`) with automatic direction reversal upon release.
+  - **Manual Override Trigger:** Physical touch gestures automatically engage the session override lock (`OVERRIDE LOCKED`) when operating in *Climate Station Sync* mode, preventing automated scenes from overwriting user adjustments until the room is vacated.
 
 ## ⚡ Hardware Reverse-Engineering & Firmware Optimization
 
@@ -33,10 +34,11 @@ A high-precision, dual-channel LED lighting controller and smart desk lamp retro
 
 The asynchronous network subsystem (`ESPAsyncWebServer` + `ArduinoJson`) is decoupled into dedicated modules hosting an embedded `PROGMEM` single-page app styled in the Core OS dark-graphite aesthetic (`#FC5A2C` Grapefruit & `#00BEFF` Cyan accents). See **[HowToUseWiFiOTA.md](HowToUseWiFiOTA.md)** for full setup and OTA instructions.
 
-- **Multi-AP Wi-Fi Roaming, mDNS & Watchdog (`NetManager`):** Scans the RF spectrum on boot and connects to the strongest of up to **6 saved SSIDs** stored in NVS, with automatic fallback to `RidyLamp-AP` (`192.168.4.1`), clean mDNS responder re-registration (`ridy-lamp.local`), and a 15-second non-blocking reconnect watchdog.
+- **Multi-AP Wi-Fi Roaming, NTP & Watchdog (`NetManager`):** Scans the RF spectrum on boot and connects to the strongest of up to **6 saved SSIDs** stored in NVS, with automatic fallback to `RidyLamp-AP` (`192.168.4.1`), clean mDNS responder re-registration (`ridy-lamp.local`), POSIX timezone-aware NTP clock synchronization (`configTzTime`), and a 15-second non-blocking reconnect watchdog.
+- **Dual Operating Modes & Manual Override Lock:** Supports NVS-persisted switching between **Climate Station Sync** (`stationSync = true`) and **Local Standalone** (`stationSync = false`), paired with a configurable **Manual Override Lock** (`man_ovr`) and Web UI reset control (`Reset Lock`).
 - **HTTP Basic Authentication & Admin REST API (`web_api`):** Protects `/`, `/api/telemetry`, `/api/control`, `/api/config`, `/api/save`, and `/api/logs/clear` behind configurable credentials stored in NVS.
-- **Climate Station Link API (`link_api`):** Authenticated low-latency endpoint (`POST /api/link` via `X-Link-Key`) receiving presence triggers, auto-off countdown timers, and environmental telemetry from the external **ESP32-S3 Climate Station** (`BH1750` + `HLK-LD2410`).
-- **Live Hardware Telemetry & ArduinoOTA:** Real-time monitoring of Wi-Fi RSSI, free/minimum heap watermarks, internal silicon temperature (`temperatureRead()`), live capacitive `Touch Delta (Δ)`, uptime, and password-protected Over-The-Air updates (`ridy-lamp.local`).
+- **Extended Climate Station Link API (`link_api`):** Authenticated low-latency endpoint (`/api/link` via `X-Link-Key`) ingesting presence triggers (`presence`, `delay`), ambient illuminance (`BH1750` lux), room temperature/humidity (`SHT31`), and active scene profiles (`scene`, `scene_on`, `scene_mode`, `scene_bri`) from the external **ESP32-S3 Climate Station**, returning live lamp state along with `sync` and `ovr` lock flags.
+- **Live Hardware Telemetry & ArduinoOTA:** Real-time monitoring of Wi-Fi RSSI, free/minimum heap watermarks, internal silicon temperature (`temperatureRead()`), live capacitive `Touch Delta (Δ)`, NTP local time, Climate Station link health, and password-protected Over-The-Air updates (`ridy-lamp.local`).
 
 ## 🔬 Hardware Research Notes: 1.28" Round TFT (`GC9A01`)
 
@@ -72,34 +74,38 @@ During hardware prototyping with a 7-pin `1.28" 240×240` round IPS module (`VER
 Ridy-10-Lite-ESP32S3/
 ├── platformio.ini              # Locked Espressif32 @ 6.7.0, libraries & OTA configuration
 ├── HowToUseWiFiOTA.md          # Wi-Fi provisioning, Multi-AP & ArduinoOTA documentation
+├── LAMP_BEHAVIOR_UA.md         # Operating modes & Manual Override behavior specification (UA)
+├── CLIMATE_STATION_PROMPT.md   # Technical integration brief for Climate Station hub
 ├── README.md                   # Project architecture & hardware documentation
 └── src/
     ├── main.cpp                # Non-blocking loop and hardware module orchestration
     ├── config/
-    │   └── config.h            # GPIO pinout, PWM parameters, touch thresholds & timings
+    │   └── config.h            # GPIO pinout, PWM parameters, NTP timezone & touch timings
     ├── display/
     │   ├── display_manager.h   # LovyanGFX GC9A01 SPI2 device & sprite interface
     │   └── display_manager.cpp # Internal SRAM RGB332 framebuffer & hardware test routines
     ├── lamp/
     │   ├── lamp_controller.h   # Lighting & touch controller interface
-    │   └── lamp_controller.cpp # Gamma Soft-Fade, bidirectional dimming, touch & NVS lazy-save
+    │   └── lamp_controller.cpp # Gamma Soft-Fade, bidirectional dimming, override & NVS save
     ├── network/
-    │   ├── net_manager.h       # Network core facade, NVS credentials & auto-off timer
-    │   ├── net_manager.cpp     # 6-AP roaming, mDNS responder, watchdog & ArduinoOTA
+    │   ├── net_manager.h       # Network core facade, NVS state, NTP & override lock logic
+    │   ├── net_manager.cpp     # 6-AP roaming, mDNS responder, NTP sync, watchdog & OTA
     │   ├── web_api.h           # Admin REST API route registration
     │   ├── web_api.cpp         # Auth-protected Web UI, telemetry, control & config endpoints
     │   ├── link_api.h          # Climate Station Link API route registration
-    │   ├── link_api.cpp        # Presence trigger & delayed shutoff endpoint (/api/link)
+    │   ├── link_api.cpp        # Telemetry ingestion, scene sync & presence endpoint (/api/link)
     │   └── web_ui.h            # Embedded PROGMEM dark-mode Web Admin SPA & log console
     └── system/
         ├── sys_logger.h        # Zero-heap circular log buffer interface
         └── sys_logger.cpp      # 12-entry ring logger mirrored to Serial & Web UI
 ```
 
-## 🚀 Roadmap: Stage 2 Distributed Automation & HUD
+## 🚀 Roadmap: Stage 2 & Stage 3 Distributed Automation & HUD
 
 - [x] **Stage 1 (Completed):** PCB reverse-engineering, USB-C retrofit, 10-bit dual-channel PWM, gamma Soft-Fade, bidirectional touch dimming, NVS state persistence, `SysLogger`, modular `network/` stack (`NetManager`, `web_api`, `link_api`), Web Admin UI, and ArduinoOTA.
-- [ ] **Stage 2A — NTP Time Synchronization:** Automatic timezone-aware clock sync (`configTzTime`) for accurate log timestamps, schedule rules, and round HUD clock rendering.
-- [ ] **Stage 2B — Extended Climate Station Link Protocol:** Expand `/api/link` to ingest ambient illuminance (`BH1750` lux), room temperature/humidity, and scenario commands from the **Climate Station** hub, with adaptive daylight brightness control.
-- [ ] **Stage 2C — Dual Operating Modes (`Local` vs. `Station Sync`):** Web UI mode selector allowing the lamp to run either standalone (`Local` manual/touch control) or synchronized with **Climate Station** automation scenarios (with automatic manual touch override).
-- [ ] **Stage 2D — Round TFT HUD (`GC9A01`):** Activate the `240×240` `RGB332` Core OS circular dashboard upon replacement display installation (clock, active lighting arc, lux, temperature/humidity, and Wi-Fi status).
+- [x] **Stage 2A — NTP Time Synchronization (Completed):** Timezone-aware clock sync (`configTzTime`) for accurate log timestamps, Web UI clock display, and future round HUD rendering.
+- [x] **Stage 2B — Extended Climate Station Link Protocol (Completed):** Expanded `/api/link` to ingest ambient illuminance (`BH1750` lux), room temperature/humidity (`SHT31`), and scene commands (`scene`, `scene_on`, `scene_mode`, `scene_bri`) from the **Climate Station** hub.
+- [x] **Stage 2C — Dual Operating Modes & Manual Override Lock (Completed):** Web UI mode selector (`Climate Station` vs. `Local Standalone`) with NVS-persisted **Manual Override Lock** (`OVERRIDE LOCKED`) triggered by physical touch and auto-cleared upon room exit (`presence=0`).
+- [ ] **Stage 2D — Climate Station Time/Lux Scenarios:** Implement multi-profile time-of-day and ambient lux scenes (*Day Focus*, *Evening Relax*, *Night Dim*) on the **Climate Station** hub with live scene pushing to the lamp.
+- [ ] **Stage 2E — Round TFT HUD (`GC9A01`):** Activate the `240×240` `RGB332` Core OS circular dashboard upon replacement display installation (clock, active lighting arc, lux, temperature/humidity, and Wi-Fi status).
+- [ ] **Stage 3 — ESP-NOW Low-Latency Peer-to-Peer Link:** Migrate real-time presence triggers, climate telemetry, and scene synchronization between **Climate Station** and **Ridy-10-Lite** from HTTP/TCP polling to direct **ESP-NOW** peer-to-peer packets for sub-10ms latency, lower RF power consumption, and router-independent operation (retaining Wi-Fi STA/AP for Web Admin UI, NTP, and OTA).

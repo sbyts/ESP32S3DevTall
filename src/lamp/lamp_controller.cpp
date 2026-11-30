@@ -29,7 +29,7 @@ void LampController::loadStateFromNVS() {
     _savedMode       = constrain(lampPrefs.getUChar("mode", 1), 1, 3);
     _savedBrightness = constrain(lampPrefs.getFloat("bri", BRIGHTNESS_DEFAULT), BRIGHTNESS_MIN, BRIGHTNESS_MAX);
 
-    _state.isLampOn   = false; // safe start after power
+    _state.isLampOn   = false; // Safe start after power loss
     _state.colorMode  = _savedMode;
     _state.brightness = _savedBrightness;
 
@@ -65,17 +65,18 @@ void LampController::handleTouch(float dt) {
     _state.touchDelta = diff;
     unsigned long now = millis();
 
-    // 1. Початок дотику
+    // 1. Touch onset
     if (!_isTouched && diff > (int32_t)TOUCH_DELTA_ON) {
         _isTouched = true;
         _isDimming = false;
         _touchStartTime = now;
     }
 
-    // 2. Утримання пальця (плавне димування)
+    // 2. Long press hold (smooth bidirectional dimming)
     if (_isTouched && (now - _touchStartTime > TOUCH_LONG_PRESS_MS)) {
         if (!_isDimming) {
             _isDimming = true;
+            netManager.triggerManualOverride();
             if (!_state.isLampOn) {
                 _state.isLampOn = true;
                 _state.brightness = BRIGHTNESS_MIN;
@@ -94,7 +95,7 @@ void LampController::handleTouch(float dt) {
         }
     }
 
-    // 3. Відпускання пальця
+    // 3. Touch release
     if (_isTouched && diff < (int32_t)TOUCH_DELTA_OFF) {
         unsigned long duration = now - _touchStartTime;
         _isTouched = false;
@@ -103,6 +104,7 @@ void LampController::handleTouch(float dt) {
             _dimDirection = -_dimDirection;
             LOG_I("Dimming set to %.0f%%", _state.brightness * 100.0f);
         } else if (duration >= TOUCH_DEBOUNCE_MS) {
+            netManager.triggerManualOverride();
             if (!_state.isLampOn) {
                 _state.isLampOn = true;
             } else {

@@ -10,9 +10,11 @@
 
 NetManager netManager;
 
+// Default credentials for initial bootstrap (override via Web UI)
 static const char *DEFAULT_SSID = "YOUR_WIFI_SSID";
 static const char *DEFAULT_PASS = "YOUR_WIFI_PASSWORD";
 
+// Background Wi-Fi health check timer
 static unsigned long lastWifiCheckMs = 0;
 static constexpr unsigned long WIFI_WATCHDOG_INTERVAL_MS = 15000;
 
@@ -25,12 +27,21 @@ void NetManager::begin(LampState *statePtr)
     _adminPass = _prefs.getString("admin_pass", DEFAULT_ADMIN_PASS);
     _hostname  = _prefs.getString("hostname", DEFAULT_HOSTNAME);
 
+    if (_lampState)
+    {
+        _lampState->stationSync           = _prefs.getBool("station_sync", true);
+        _lampState->manualOverrideEnabled = _prefs.getBool("man_ovr", true);
+        _lampState->overrideActive        = false;
+        strncpy(_lampState->activeScene, "None", sizeof(_lampState->activeScene));
+    }
+
     if (_prefs.getString("ssid_0", "").isEmpty() && String(DEFAULT_SSID) != "YOUR_WIFI_SSID")
     {
         _prefs.putString("ssid_0", DEFAULT_SSID);
         _prefs.putString("pass_0", DEFAULT_PASS);
     }
 
+    // Reset radio state cleanly before scanning (prevents post-OTA hang)
     WiFi.persistent(false);
     WiFi.mode(WIFI_STA);
     WiFi.disconnect(false, true);
@@ -43,6 +54,7 @@ void NetManager::begin(LampState *statePtr)
     connectMultiAP();
     setupOTA();
 
+    // Register modular HTTP route handlers
     registerWebApiRoutes(_server, *this);
     registerLinkApiRoutes(_server, *this);
 
@@ -73,7 +85,7 @@ void NetManager::startNtpSync()
 bool NetManager::isTimeSynced() const
 {
     time_t now = time(nullptr);
-    // Вважаємо час синхронізованим, якщо рік > 2024 (timestamp > 1704067200)
+    // Valid epoch threshold (> Jan 1, 2024)
     return now > 1704067200;
 }
 
@@ -87,6 +99,67 @@ String NetManager::getFormattedTime() const
     char buf[16];
     strftime(buf, sizeof(buf), "%H:%M:%S", &timeinfo);
     return String(buf);
+}
+
+void NetManager::setStationSync(bool enabled)
+{
+    if (_lampState)
+    {
+        _lampState->stationSync = enabled;
+        if (!enabled)
+        {
+            _lampState->overrideActive = false;
+        }
+    }
+    _prefs.putBool("station_sync", enabled);
+    if (!enabled)
+    {
+        cancelAutoOffTimer();
+    }
+    LOG_I("Operating mode -> %s", enabled ? "CLIMATE STATION SYNC" : "LOCAL STANDALONE");
+}
+
+void NetManager::setManualOverrideEnabled(bool enabled)
+{
+    if (_lampState)
+    {
+        _lampState->manualOverrideEnabled = enabled;
+        if (!enabled)
+        {
+            _lampState->overrideActive = false;
+        }
+    }
+    _prefs.putBool("man_ovr", enabled);
+    LOG_I("Manual Override Lock -> %s", enabled ? "ENABLED" : "DISABLED");
+}
+
+void NetManager::triggerManualOverride()
+{
+    if (!_lampState) return;
+    if (_lampState->stationSync && _lampState->manualOverrideEnabled)
+    {
+        if (!_lampState->overrideActive)
+        {
+            _lampState->overrideActive = true;
+            cancelAutoOffTimer();
+            LOG_I("Manual Override -> LOCKED until away");
+        }
+    }
+}
+
+void NetManager::clearManualOverride()
+{
+    if (_lampState && _lampState->overrideActive)
+    {
+        _lampState->overrideActive = false;
+        LOG_I("Manual Override -> UNLOCKED");
+    }
+}
+
+bool NetManager::isStationOnline() const
+{
+    if (!_lampState || _lampState->lastStationRxMs == 0) return false;
+    return (millis() - _lampState->lastStationRxMs) < 15000UL;
 }
 
 void NetManager::connectMultiAP()
@@ -205,13 +278,14 @@ void NetManager::loop()
 {
     ArduinoOTA.handle();
 
-    // Одноразовий лог після першої успішної NTP-синхронізації
+    // Log once after initial NTP clock synchronization succeeds
     if (_ntpStarted && !_ntpLoggedOnce && isTimeSynced())
     {
         _ntpLoggedOnce = true;
         LOG_I("NTP synced: %s", getFormattedTime().c_str());
     }
 
+    // Evaluate delayed auto-off deadline triggered by Climate Station radar
     if (_autoOffDeadlineMs > 0)
     {
         if (!_lampState->isLampOn)
@@ -226,6 +300,7 @@ void NetManager::loop()
         }
     }
 
+    // Non-blocking Wi-Fi reconnect watchdog in STA mode
     if (!_apMode && (millis() - lastWifiCheckMs >= WIFI_WATCHDOG_INTERVAL_MS))
     {
         lastWifiCheckMs = millis();
