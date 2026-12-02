@@ -35,6 +35,14 @@ void registerLinkApiRoutes(AsyncWebServer& server, NetManager& net)
 
         // 2. Execute automation & scene commands only when Station Sync mode is enabled
         if (st->stationSync && req->method() == HTTP_POST) {
+            // 2.0 Remote Manual Override unlock from Climate Station
+            if (req->hasParam("unlock", false) && req->getParam("unlock", false)->value() == "1") {
+                if (st->overrideActive) {
+                    net.clearManualOverride();
+                    LOG_I("Station -> Manual override lock cleared");
+                }
+            }
+
             // 2A. Presence trigger from HLK-LD2410 radar
             if (req->hasParam("presence", false)) {
                 bool present = (req->getParam("presence", false)->value() == "1");
